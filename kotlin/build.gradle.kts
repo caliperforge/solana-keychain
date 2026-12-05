@@ -14,6 +14,8 @@ dependencies {
         exclude(group = "software.amazon.awssdk", module = "apache5-client")
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
+    implementation("com.google.cloud:google-cloud-kms:2.106.0")
+    implementation("com.google.auth:google-auth-library-oauth2-http:1.58.0")
     testImplementation(kotlin("test"))
 }
 
