@@ -10,6 +10,10 @@ repositories {
 
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.81")
+    implementation("software.amazon.awssdk:kms:2.60.0") {
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     testImplementation(kotlin("test"))
 }
 
