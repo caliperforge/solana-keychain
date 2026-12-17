@@ -1,6 +1,6 @@
 # @solana/keychain-pqc
 
-In-memory post-quantum signers (ML-DSA-44 and Falcon-512) and an AWS KMS ML-DSA-44 signer for TypeScript.
+In-memory post-quantum signers (ML-DSA-44 and Falcon-512) and AWS KMS and GCP Cloud KMS ML-DSA-44 signers for TypeScript.
 
 **Experimental, unaudited, for testing only. Not for production.** This package is not covered by the OtterSec audit, is not part of the `@solana/keychain` umbrella or `@solana/keychain-kit-plugin`, and may change or disappear without notice.
 
@@ -59,6 +59,21 @@ const signature = await signer.signPqc(framed);
 ```
 
 The public key is pinned, so construction makes no network call. A message of up to 4,096 bytes is sent as `RAW`; a longer one is sent as `EXTERNAL_MU`, with the FIPS 204 mu computed locally. Either way the signature is verified over the full message under the pinned public key before it is returned. Without `credentials`, the AWS SDK's default credential chain is used.
+
+### GCP Cloud KMS (ML-DSA-44)
+
+```typescript
+import { createGcpKmsPqcSigner } from '@solana/keychain-pqc';
+
+const signer = await createGcpKmsPqcSigner({
+    keyName: 'projects/my-project/locations/us-east1/keyRings/my-ring/cryptoKeys/my-key/cryptoKeyVersions/1',
+});
+const signature = await signer.signPqc(framed);
+```
+
+The key version must use `PQ_SIGN_ML_DSA_44`. Credentials come from `google-auth-library`'s Application Default Credentials. Creation calls GetPublicKey and rejects any other key with `SIGNER_INVALID_PUBLIC_KEY`; pass the 1,312-byte key as `publicKey` to skip that call. A malformed `keyName` fails with `SIGNER_CONFIG_ERROR`.
+
+Messages are limited to 64 KiB (65,536 bytes); a longer one fails with `SIGNER_SIGNING_FAILED` before KMS is called. Each signature is verified under the key before it is returned. A non-2xx response fails with `SIGNER_REMOTE_API_ERROR`.
 
 ## Cross-language keys
 

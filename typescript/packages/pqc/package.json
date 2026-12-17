@@ -2,7 +2,7 @@
     "name": "@solana/keychain-pqc",
     "author": "Solana Foundation",
     "version": "2.1.0-beta.1",
-    "description": "Experimental, unaudited post-quantum (ML-DSA-44, Falcon-512) in-memory and AWS KMS signers. For testing only.",
+    "description": "Experimental, unaudited post-quantum (ML-DSA-44, Falcon-512) in-memory, AWS KMS and GCP Cloud KMS signers. For testing only.",
     "license": "MIT",
     "repository": "https://github.com/solana-foundation/solana-keychain",
     "keywords": [
@@ -46,7 +46,8 @@
         "@aws-sdk/client-kms": "^3.1076.0",
         "@noble/hashes": "2.4.0",
         "@noble/post-quantum": "0.7.1",
-        "@solana/keychain-core": "workspace:*"
+        "@solana/keychain-core": "workspace:*",
+        "google-auth-library": "^10.9.1"
     },
     "peerDependencies": {
         "@solana/addresses": ">=8.1.0",
