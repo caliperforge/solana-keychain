@@ -1,6 +1,6 @@
 # @solana/keychain-pqc
 
-In-memory post-quantum signers (ML-DSA-44 and Falcon-512) for TypeScript.
+In-memory post-quantum signers (ML-DSA-44 and Falcon-512) and an AWS KMS ML-DSA-44 signer for TypeScript.
 
 **Experimental, unaudited, for testing only. Not for production.** This package is not covered by the OtterSec audit, is not part of the `@solana/keychain` umbrella or `@solana/keychain-kit-plugin`, and may change or disappear without notice.
 
@@ -45,6 +45,21 @@ const publicKey = signer.pqcPublicKey();
 
 Each size is also exported as a constant, such as `MLDSA44_SEED_LEN` and `FALCON512_SIGNATURE_LEN`.
 
+### AWS KMS (ML-DSA-44)
+
+```typescript
+import { createAwsKmsPqcSigner } from '@solana/keychain-pqc';
+
+const signer = createAwsKmsPqcSigner({
+    keyId: 'arn:aws:kms:us-east-1:123456789012:key/...',
+    publicKey, // the key's raw 1,312-byte ML-DSA-44 public key
+    region: 'us-east-1',
+});
+const signature = await signer.signPqc(framed);
+```
+
+The public key is pinned, so construction makes no network call. A message of up to 4,096 bytes is sent as `RAW`; a longer one is sent as `EXTERNAL_MU`, with the FIPS 204 mu computed locally. Either way the signature is verified over the full message under the pinned public key before it is returned. Without `credentials`, the AWS SDK's default credential chain is used.
+
 ## Cross-language keys
 
 Keys move between this package and the Rust `memory_pqc` signer, and signatures from each verify in the other.
@@ -65,4 +80,4 @@ Golden vectors from each implementation live in [`src/__tests__/vectors/`](./src
 - **`@noble/post-quantum` is pinned to `0.7.1`.** A Falcon-512 seed expands to a key through that implementation's keygen, so another version may derive a different key from the same seed. Store the 1,281-byte secret key if the key has to outlive this package version.
 - **Imported secret keys are checked before use.** The key must sign a probe message, and the signature must verify under the key's own public key. `@noble/post-quantum` validates a Falcon-512 key's basis when it signs, so a malformed one fails here. A key that fails is rejected with `SIGNER_INVALID_PRIVATE_KEY`. The ML-DSA-44 check is not complete: a key corrupted only in its `t0` part can pass.
 - **Every signature is verified under the signer's own public key before it is returned.** One that does not verify fails with `SIGNER_SIGNING_FAILED`, which is how a corrupted key that passed import shows up.
-- **Errors are redacted** `SignerError`s from `@solana/keychain-core` (`SIGNER_INVALID_PRIVATE_KEY`, `SIGNER_SIGNING_FAILED`, `SIGNER_CONFIG_ERROR`) and never carry key material.
+- **Errors are redacted** `SignerError`s from `@solana/keychain-core` (`SIGNER_INVALID_PRIVATE_KEY`, `SIGNER_INVALID_PUBLIC_KEY`, `SIGNER_SIGNING_FAILED`, `SIGNER_CONFIG_ERROR`, `SIGNER_REMOTE_API_ERROR`) and never carry key material.

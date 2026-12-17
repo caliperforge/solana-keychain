@@ -1,3 +1,4 @@
+export { type AwsKmsPqcSignerConfig, createAwsKmsPqcSigner } from './aws-kms-pqc-signer.js';
 export {
     createMemoryPqcSignerFromBytes,
     createMemoryPqcSignerFromSeed,
