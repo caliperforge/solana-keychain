@@ -1,9 +1,9 @@
-import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { getBase64Decoder, getBase64Encoder } from '@solana/codecs-strings';
-import { fetchSignerJson, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
+import { fetchSignerJson, normalizeMessageBytes, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 import { GoogleAuth } from 'google-auth-library';
 
-import { MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SIGNATURE_LEN, type PqcSigner } from './types.js';
+import { assertMlDsa44PublicKey, mlDsa44Signature } from './ml-dsa44.js';
+import type { PqcSigner } from './types.js';
 
 const CLOUD_KMS_BASE_URL = 'https://cloudkms.googleapis.com/v1';
 const CLOUD_KMS_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
@@ -28,15 +28,6 @@ export type GcpKmsPqcSignerConfig = Readonly<{
 function bytesFromBase64(value: string): Uint8Array {
     base64Encoder ||= getBase64Encoder();
     return new Uint8Array(base64Encoder.encode(value));
-}
-
-function assertMlDsa44PublicKey(bytes: unknown): Uint8Array {
-    if (!(bytes instanceof Uint8Array) || bytes.length !== MLDSA44_PUBLIC_KEY_LEN) {
-        throwSignerError(SignerErrorCode.INVALID_PUBLIC_KEY, {
-            message: `ML-DSA-44 public key must be ${MLDSA44_PUBLIC_KEY_LEN} bytes`,
-        });
-    }
-    return new Uint8Array(bytes);
 }
 
 /**
@@ -96,7 +87,8 @@ export async function createGcpKmsPqcSigner(config: GcpKmsPqcSignerConfig): Prom
 
     return Object.freeze<PqcSigner<'MlDsa44'>>({
         pqcPublicKey: () => ({ bytes: publicKey.slice(), scheme: 'MlDsa44' }),
-        signPqc: async (message: Uint8Array) => {
+        signPqc: async (givenMessage: Uint8Array) => {
+            const message = normalizeMessageBytes(givenMessage);
             if (message.length > MAX_MESSAGE_LEN) {
                 throwSignerError(SignerErrorCode.SIGNING_FAILED, {
                     message: `GCP KMS message must be at most ${MAX_MESSAGE_LEN} bytes, got ${message.length}`,
@@ -111,18 +103,7 @@ export async function createGcpKmsPqcSigner(config: GcpKmsPqcSignerConfig): Prom
                 if (!signature) {
                     throwSignerError(SignerErrorCode.SIGNING_FAILED, { message: 'No signature in GCP KMS response' });
                 }
-                const bytes = bytesFromBase64(signature);
-                if (bytes.length !== MLDSA44_SIGNATURE_LEN) {
-                    throwSignerError(SignerErrorCode.SIGNING_FAILED, {
-                        message: `Invalid signature length: expected ${MLDSA44_SIGNATURE_LEN} bytes, got ${bytes.length}`,
-                    });
-                }
-                if (!ml_dsa44.verify(bytes, message, publicKey)) {
-                    throwSignerError(SignerErrorCode.SIGNING_FAILED, {
-                        message: 'GCP KMS ML-DSA-44 signature did not verify',
-                    });
-                }
-                return { bytes, scheme: 'MlDsa44' };
+                return mlDsa44Signature('GCP KMS', bytesFromBase64(signature), message, publicKey);
             } catch (error: unknown) {
                 if (error instanceof Error && error.name === 'SignerError') {
                     throw error;
