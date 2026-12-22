@@ -1,11 +1,17 @@
-import { KMSClient, SignCommand } from '@aws-sdk/client-kms';
+import { DescribeKeyCommand, GetPublicKeyCommand, KMSClient, SignCommand } from '@aws-sdk/client-kms';
 import { shake256 } from '@noble/hashes/sha3.js';
 import { normalizeMessageBytes, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 
-import { mlDsa44Signature } from './ml-dsa44.js';
+import { bytesEqual, mlDsa44Signature } from './ml-dsa44.js';
 import { MLDSA44_PUBLIC_KEY_LEN, type PqcSigner } from './types.js';
 
 const MAX_RAW_MESSAGE_LEN = 4096;
+
+/** DER SubjectPublicKeyInfo header for an ML-DSA-44 key (RFC 9881). */
+const MLDSA44_SPKI_PREFIX = new Uint8Array([
+    0x30, 0x82, 0x05, 0x32, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11, 0x03, 0x82,
+    0x05, 0x21, 0x00,
+]);
 
 export type AwsKmsPqcSignerConfig = {
     credentials?: { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
@@ -32,7 +38,9 @@ function externalMu(publicKey: Uint8Array, message: Uint8Array): Uint8Array {
  * @throws {SignerError} `SIGNER_CONFIG_ERROR` when `keyId` is missing, and
  * `SIGNER_INVALID_PUBLIC_KEY` when `publicKey` is not 1,312 bytes.
  */
-export function createAwsKmsPqcSigner(config: AwsKmsPqcSignerConfig): PqcSigner<'MlDsa44'> {
+export function createAwsKmsPqcSigner(
+    config: AwsKmsPqcSignerConfig,
+): PqcSigner<'MlDsa44'> & { isAvailable(): Promise<boolean> } {
     const { keyId, publicKey: givenPublicKey, ...clientConfig } = config;
     if (!keyId) {
         throwSignerError(SignerErrorCode.CONFIG_ERROR, { message: 'Missing required keyId field' });
@@ -43,9 +51,26 @@ export function createAwsKmsPqcSigner(config: AwsKmsPqcSignerConfig): PqcSigner<
         });
     }
     const publicKey = givenPublicKey.slice();
+    const expectedSpki = new Uint8Array([...MLDSA44_SPKI_PREFIX, ...publicKey]);
     const client = new KMSClient(clientConfig);
 
     return Object.freeze({
+        isAvailable: async () => {
+            try {
+                const { KeyMetadata } = await client.send(new DescribeKeyCommand({ KeyId: keyId }));
+                if (
+                    KeyMetadata?.KeySpec !== 'ML_DSA_44' ||
+                    KeyMetadata.KeyUsage !== 'SIGN_VERIFY' ||
+                    KeyMetadata.KeyState !== 'Enabled'
+                ) {
+                    return false;
+                }
+                const { PublicKey } = await client.send(new GetPublicKeyCommand({ KeyId: keyId }));
+                return PublicKey !== undefined && bytesEqual(new Uint8Array(PublicKey), expectedSpki);
+            } catch {
+                return false;
+            }
+        },
         pqcPublicKey: () => ({ bytes: publicKey.slice(), scheme: 'MlDsa44' as const }),
         signPqc: async (givenMessage: Uint8Array) => {
             const message = normalizeMessageBytes(givenMessage);

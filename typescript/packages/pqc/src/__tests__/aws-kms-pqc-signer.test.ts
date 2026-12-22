@@ -1,3 +1,4 @@
+import { DescribeKeyCommand, GetPublicKeyCommand } from '@aws-sdk/client-kms';
 import { shake256 } from '@noble/hashes/sha3.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { SignerError, SignerErrorCode } from '@solana/keychain-core';
@@ -20,12 +21,41 @@ vi.mock('@aws-sdk/client-kms', () => {
         }
     }
 
-    return { KMSClient: MockKMSClient, SignCommand: MockSignCommand };
+    class MockDescribeKeyCommand {
+        input: unknown;
+        constructor(params: unknown) {
+            this.input = params;
+        }
+    }
+
+    class MockGetPublicKeyCommand {
+        input: unknown;
+        constructor(params: unknown) {
+            this.input = params;
+        }
+    }
+
+    return {
+        DescribeKeyCommand: MockDescribeKeyCommand,
+        GetPublicKeyCommand: MockGetPublicKeyCommand,
+        KMSClient: MockKMSClient,
+        SignCommand: MockSignCommand,
+    };
 });
 
 const KEY_ID = 'arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012';
 const KEY = ml_dsa44.keygen(new Uint8Array(MLDSA44_SEED_LEN).fill(42));
 const OTHER_KEY = ml_dsa44.keygen(new Uint8Array(MLDSA44_SEED_LEN).fill(7));
+const ENABLED = { KeySpec: 'ML_DSA_44', KeyState: 'Enabled', KeyUsage: 'SIGN_VERIFY' };
+
+const SPKI_PREFIX = [
+    0x30, 0x82, 0x05, 0x32, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11, 0x03, 0x82,
+    0x05, 0x21, 0x00,
+];
+
+function spki(publicKey: Uint8Array): Uint8Array {
+    return new Uint8Array([...SPKI_PREFIX, ...publicKey]);
+}
 
 function messageOf(length: number): Uint8Array {
     return new Uint8Array(length).map((_, i) => i % 251);
@@ -160,5 +190,44 @@ describe('createAwsKmsPqcSigner', () => {
 
         await expect(pinned.signPqc(message)).resolves.toEqual({ bytes: mlDsa44.signature, scheme: 'MlDsa44' });
         expect(pinned.pqcPublicKey()).toEqual({ bytes: mlDsa44.publicKey, scheme: 'MlDsa44' });
+    });
+
+    describe('isAvailable', () => {
+        it('resolves true for an enabled ML_DSA_44 SIGN_VERIFY key with the pinned public key', async () => {
+            mockSend.mockResolvedValueOnce({ KeyMetadata: ENABLED });
+            mockSend.mockResolvedValueOnce({ PublicKey: spki(KEY.publicKey) });
+
+            await expect(signer().isAvailable()).resolves.toBe(true);
+
+            const [describeKey, getPublicKey] = mockSend.mock.calls.map(([command]) => command);
+            expect(describeKey).toBeInstanceOf(DescribeKeyCommand);
+            expect(describeKey.input).toEqual({ KeyId: KEY_ID });
+            expect(getPublicKey).toBeInstanceOf(GetPublicKeyCommand);
+            expect(getPublicKey.input).toEqual({ KeyId: KEY_ID });
+        });
+
+        it.each<[string, unknown[]]>([
+            ['another key spec', [{ KeyMetadata: { ...ENABLED, KeySpec: 'ECC_NIST_EDWARDS25519' } }]],
+            ['another key usage', [{ KeyMetadata: { ...ENABLED, KeyUsage: 'ENCRYPT_DECRYPT' } }]],
+            ['a disabled key', [{ KeyMetadata: { ...ENABLED, KeyState: 'Disabled' } }]],
+            ['no key metadata', [{}]],
+            ["another key's SPKI", [{ KeyMetadata: ENABLED }, { PublicKey: spki(OTHER_KEY.publicKey) }]],
+            ['a bare public key', [{ KeyMetadata: ENABLED }, { PublicKey: KEY.publicKey }]],
+            ['no public key', [{ KeyMetadata: ENABLED }, {}]],
+            ['a rejected DescribeKey', [new Error('AccessDeniedException')]],
+            ['a rejected GetPublicKey', [{ KeyMetadata: ENABLED }, new Error('AccessDeniedException')]],
+        ])('resolves false for %s', async (_, responses) => {
+            for (const response of responses) {
+                if (response instanceof Error) {
+                    mockSend.mockRejectedValueOnce(response);
+                } else {
+                    mockSend.mockResolvedValueOnce(response);
+                }
+            }
+
+            await expect(signer().isAvailable()).resolves.toBe(false);
+
+            expect(mockSend).toHaveBeenCalledTimes(responses.length);
+        });
     });
 });

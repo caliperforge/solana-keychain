@@ -21,6 +21,7 @@ const KEY_NAME = 'projects/test-project/locations/us-east1/keyRings/test-ring/cr
 const PUBLIC_KEY_ENDPOINT = `https://cloudkms.googleapis.com/v1/${KEY_NAME}/publicKey?publicKeyFormat=NIST_PQC`;
 const SIGN_ENDPOINT = `https://cloudkms.googleapis.com/v1/${KEY_NAME}:asymmetricSign`;
 const { publicKey, secretKey } = ml_dsa44.keygen(new Uint8Array(MLDSA44_SEED_LEN).fill(7));
+const OTHER_PUBLIC_KEY = ml_dsa44.keygen(new Uint8Array(MLDSA44_SEED_LEN).fill(42)).publicKey;
 const MESSAGE = new TextEncoder().encode('vector:test');
 
 function base64(bytes: Uint8Array): string {
@@ -211,6 +212,39 @@ describe('createGcpKmsPqcSigner', () => {
         await expect(signer.signPqc(rust.message)).resolves.toEqual({
             bytes: rust.mlDsa44.signature,
             scheme: 'MlDsa44',
+        });
+    });
+
+    describe('isAvailable', () => {
+        it('resolves true when GetPublicKey returns the pinned ML-DSA-44 key', async () => {
+            const signer = await createGcpKmsPqcSigner({ keyName: KEY_NAME, publicKey });
+            servePublicKey(publicKey);
+
+            await expect(signer.isAvailable()).resolves.toBe(true);
+
+            const [url, init] = fetchCall(0);
+            expect(url).toBe(PUBLIC_KEY_ENDPOINT);
+            expect(init.method).toBe('GET');
+        });
+
+        it.each<[string, () => void]>([
+            ['another algorithm', () => servePublicKey(publicKey, 'EC_SIGN_ED25519')],
+            ["another key's bytes", () => servePublicKey(OTHER_PUBLIC_KEY)],
+            ['missing data', () => serve({ algorithm: 'PQ_SIGN_ML_DSA_44' })],
+            [
+                'data that is not base64',
+                () => serve({ algorithm: 'PQ_SIGN_ML_DSA_44', publicKey: { data: 'not base64!' } }),
+            ],
+            ['a 403', () => serve({ error: { message: 'permission denied on key' } }, 403)],
+            [
+                'a rejected getRequestHeaders',
+                () => mockGetRequestHeaders.mockRejectedValueOnce(new Error('no credentials')),
+            ],
+        ])('resolves false for %s', async (_, respond) => {
+            const signer = await createGcpKmsPqcSigner({ keyName: KEY_NAME, publicKey });
+            respond();
+
+            await expect(signer.isAvailable()).resolves.toBe(false);
         });
     });
 });

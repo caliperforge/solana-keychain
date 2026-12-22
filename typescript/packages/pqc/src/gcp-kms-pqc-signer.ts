@@ -2,7 +2,7 @@ import { getBase64Decoder, getBase64Encoder } from '@solana/codecs-strings';
 import { fetchSignerJson, normalizeMessageBytes, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 import { GoogleAuth } from 'google-auth-library';
 
-import { assertMlDsa44PublicKey, mlDsa44Signature } from './ml-dsa44.js';
+import { assertMlDsa44PublicKey, bytesEqual, mlDsa44Signature } from './ml-dsa44.js';
 import type { PqcSigner } from './types.js';
 
 const CLOUD_KMS_BASE_URL = 'https://cloudkms.googleapis.com/v1';
@@ -38,7 +38,9 @@ function bytesFromBase64(value: string): Uint8Array {
  * @throws {SignerError} `SIGNER_CONFIG_ERROR` for a malformed `keyName`, and
  * `SIGNER_INVALID_PUBLIC_KEY` when the key is not a 1,312-byte ML-DSA-44 key.
  */
-export async function createGcpKmsPqcSigner(config: GcpKmsPqcSignerConfig): Promise<PqcSigner<'MlDsa44'>> {
+export async function createGcpKmsPqcSigner(
+    config: GcpKmsPqcSignerConfig,
+): Promise<PqcSigner<'MlDsa44'> & { isAvailable(): Promise<boolean> }> {
     const keyName = config.keyName.replace(/^\/+/, '');
     if (!GCP_KMS_KEY_NAME_PATTERN.test(keyName)) {
         throwSignerError(SignerErrorCode.CONFIG_ERROR, { message: 'Invalid GCP KMS keyName format' });
@@ -85,7 +87,14 @@ export async function createGcpKmsPqcSigner(config: GcpKmsPqcSignerConfig): Prom
 
     const publicKey = assertMlDsa44PublicKey(config.publicKey ?? (await fetchPublicKey()));
 
-    return Object.freeze<PqcSigner<'MlDsa44'>>({
+    return Object.freeze<PqcSigner<'MlDsa44'> & { isAvailable(): Promise<boolean> }>({
+        isAvailable: async () => {
+            try {
+                return bytesEqual(await fetchPublicKey(), publicKey);
+            } catch {
+                return false;
+            }
+        },
         pqcPublicKey: () => ({ bytes: publicKey.slice(), scheme: 'MlDsa44' }),
         signPqc: async (givenMessage: Uint8Array) => {
             const message = normalizeMessageBytes(givenMessage);

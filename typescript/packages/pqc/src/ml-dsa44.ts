@@ -12,6 +12,10 @@ export function assertMlDsa44PublicKey(bytes: unknown): Uint8Array {
     return new Uint8Array(bytes);
 }
 
+export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
 function verifies(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
     try {
         return ml_dsa44.verify(signature, message, publicKey);
