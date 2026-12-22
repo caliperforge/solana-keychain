@@ -1,8 +1,8 @@
 import { KMSClient, SignCommand } from '@aws-sdk/client-kms';
 import { shake256 } from '@noble/hashes/sha3.js';
-import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
-import { SignerErrorCode, throwSignerError } from '@solana/keychain-core';
+import { normalizeMessageBytes, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 
+import { mlDsa44Signature } from './ml-dsa44.js';
 import { MLDSA44_PUBLIC_KEY_LEN, type PqcSigner } from './types.js';
 
 const MAX_RAW_MESSAGE_LEN = 4096;
@@ -19,14 +19,6 @@ export type AwsKmsPqcSignerConfig = {
 function externalMu(publicKey: Uint8Array, message: Uint8Array): Uint8Array {
     const tr = shake256(publicKey, { dkLen: 64 });
     return shake256.create({ dkLen: 64 }).update(tr).update(new Uint8Array([0, 0])).update(message).digest();
-}
-
-function verifies(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
-    try {
-        return ml_dsa44.verify(signature, message, publicKey);
-    } catch {
-        return false;
-    }
 }
 
 /**
@@ -55,7 +47,8 @@ export function createAwsKmsPqcSigner(config: AwsKmsPqcSignerConfig): PqcSigner<
 
     return Object.freeze({
         pqcPublicKey: () => ({ bytes: publicKey.slice(), scheme: 'MlDsa44' as const }),
-        signPqc: async (message: Uint8Array) => {
+        signPqc: async (givenMessage: Uint8Array) => {
+            const message = normalizeMessageBytes(givenMessage);
             const raw = message.length <= MAX_RAW_MESSAGE_LEN;
             const command = new SignCommand({
                 KeyId: keyId,
@@ -71,13 +64,7 @@ export function createAwsKmsPqcSigner(config: AwsKmsPqcSignerConfig): PqcSigner<
             if (!response.Signature) {
                 throwSignerError(SignerErrorCode.SIGNING_FAILED, { message: 'No signature in AWS KMS response' });
             }
-            const bytes = new Uint8Array(response.Signature);
-            if (!verifies(bytes, message, publicKey)) {
-                throwSignerError(SignerErrorCode.SIGNING_FAILED, {
-                    message: 'AWS KMS ML-DSA-44 signature does not verify under the pinned public key',
-                });
-            }
-            return { bytes, scheme: 'MlDsa44' as const };
+            return mlDsa44Signature('AWS KMS', new Uint8Array(response.Signature), message, publicKey);
         },
     });
 }

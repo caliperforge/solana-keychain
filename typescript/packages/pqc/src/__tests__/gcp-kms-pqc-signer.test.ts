@@ -160,6 +160,22 @@ describe('createGcpKmsPqcSigner', () => {
         expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    it('refuses a signature over bytes changed during the fetch', async () => {
+        const signer = await createGcpKmsPqcSigner({ keyName: KEY_NAME, publicKey });
+        const message = MESSAGE.slice();
+        mockFetch.mockImplementationOnce(async () => {
+            message[0] = message[0]! ^ 1;
+            return new Response(JSON.stringify({ signature: base64(ml_dsa44.sign(message, secretKey)) }), {
+                headers: { 'content-type': 'application/json' },
+            });
+        });
+
+        const error = await rejection(signer.signPqc(message));
+
+        expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
+        expect(error.message).toContain('did not verify');
+    });
+
     it('keeps the API error from a non-2xx response and wraps any other failure', async () => {
         const signer = await createGcpKmsPqcSigner({ keyName: KEY_NAME, publicKey });
 
@@ -173,6 +189,11 @@ describe('createGcpKmsPqcSigner', () => {
         const wrapped = await rejection(signer.signPqc(MESSAGE));
         expect(wrapped.code).toBe(SignerErrorCode.SIGNING_FAILED);
         expect(wrapped.context?.cause).toBe(authFailure);
+
+        serve({ signature: 'not base64!' });
+        const malformed = await rejection(signer.signPqc(MESSAGE));
+        expect(malformed.code).toBe(SignerErrorCode.SIGNING_FAILED);
+        expect(malformed.message).toBe('GCP KMS Sign operation failed');
 
         mockGetRequestHeaders.mockRejectedValueOnce(authFailure);
         const atCreation = await rejection(createGcpKmsPqcSigner({ keyName: KEY_NAME }));

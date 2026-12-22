@@ -85,16 +85,34 @@ describe('createAwsKmsPqcSigner', () => {
     describe.each([4096, 4097])('a %i-byte message', length => {
         const message = messageOf(length);
 
-        it.each([
-            ['another key', () => ml_dsa44.sign(message, OTHER_KEY.secretKey)],
-            ['64 zero bytes', () => new Uint8Array(64)],
-        ])('refuses a signature from %s', async (_, signature) => {
-            mockSend.mockResolvedValueOnce({ Signature: signature() });
+        it('refuses a signature from another key', async () => {
+            mockSend.mockResolvedValueOnce({ Signature: ml_dsa44.sign(message, OTHER_KEY.secretKey) });
 
             const error = await catchSignerErrorAsync(signer().signPqc(message));
 
             expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
         });
+    });
+
+    it('refuses a signature over bytes changed during the Sign call', async () => {
+        const message = messageOf(32);
+        mockSend.mockImplementationOnce(async () => {
+            message[0] = message[0]! ^ 1;
+            return { Signature: ml_dsa44.sign(message, KEY.secretKey) };
+        });
+
+        const error = await catchSignerErrorAsync(signer().signPqc(message));
+
+        expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
+    });
+
+    it('refuses a signature of the wrong length', async () => {
+        mockSend.mockResolvedValueOnce({ Signature: new Uint8Array(64) });
+
+        const error = await catchSignerErrorAsync(signer().signPqc(messageOf(32)));
+
+        expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
+        expect(error.message).toContain('Invalid signature length');
     });
 
     it('refuses a response with no signature', async () => {
