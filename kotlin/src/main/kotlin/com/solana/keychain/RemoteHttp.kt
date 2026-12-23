@@ -37,6 +37,7 @@ internal class RemoteRequest(
 
 internal class RemoteResponse(
     val status: Int,
+    val headers: Map<String, List<String>>,
     val body: ByteArray,
 )
 
@@ -136,7 +137,7 @@ private fun perform(
         if (hasBody(request.method, status) && bytes.size < (connection.getHeaderField("Content-Length")?.toLongOrNull() ?: 0)) {
             throw SignerError(SignerErrorCode.HTTP_ERROR, "failed to read $provider response body")
         }
-        return RemoteResponse(status, bytes)
+        return RemoteResponse(status, connection.headerFields.filterKeys { it != null }, bytes)
     } finally {
         connection.disconnect()
     }

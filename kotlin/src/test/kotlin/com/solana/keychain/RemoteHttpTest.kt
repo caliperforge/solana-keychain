@@ -202,6 +202,14 @@ class RemoteHttpTest {
     }
 
     @Test
+    fun `response headers`() {
+        val served = reply("200 OK", "x-amzn-RequestId: req-1\r\nDate: Wed, 23 Dec 2026 00:00:00 GMT\r\n", "{}")
+        val headers = RemoteHttp().fetch(serve(served)).headers
+        assertEquals(listOf("req-1"), headers["x-amzn-RequestId"])
+        assertFalse(headers.keys.any { it == null })
+    }
+
+    @Test
     fun `post body and headers`() {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val seen = StringBuilder()
