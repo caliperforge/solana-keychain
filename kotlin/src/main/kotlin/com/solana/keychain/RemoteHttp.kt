@@ -37,6 +37,7 @@ internal class RemoteRequest(
 
 internal class RemoteResponse(
     val status: Int,
+    val headers: Map<String, List<String>>,
     val body: ByteArray,
 )
 
@@ -44,6 +45,7 @@ internal class RemoteResponse(
 internal class RemoteHttp(
     connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
     requestTimeout: Duration = DEFAULT_REQUEST_TIMEOUT,
+    private val socketFactory: SSLSocketFactory? = null,
 ) {
     private val connectTimeout = positiveOr(connectTimeout, DEFAULT_CONNECT_TIMEOUT)
     private val requestTimeout = positiveOr(requestTimeout, DEFAULT_REQUEST_TIMEOUT)
@@ -55,6 +57,7 @@ internal class RemoteHttp(
         connection.connectTimeout = millis(connectTimeout)
         connection.readTimeout = millis(requestTimeout)
         connection.requestMethod = request.method
+        if (socketFactory != null && connection is HttpsURLConnection) connection.sslSocketFactory = socketFactory
         request.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         return connection
     }
@@ -136,7 +139,7 @@ private fun perform(
         if (hasBody(request.method, status) && bytes.size < (connection.getHeaderField("Content-Length")?.toLongOrNull() ?: 0)) {
             throw SignerError(SignerErrorCode.HTTP_ERROR, "failed to read $provider response body")
         }
-        return RemoteResponse(status, bytes)
+        return RemoteResponse(status, connection.headerFields.filterKeys { key: String? -> key != null }, bytes)
     } finally {
         connection.disconnect()
     }
