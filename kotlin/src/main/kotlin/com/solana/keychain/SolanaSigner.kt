@@ -32,6 +32,7 @@ enum class SignerErrorCode(
     val message: String,
 ) {
     INVALID_PRIVATE_KEY("SIGNER_INVALID_PRIVATE_KEY", "Invalid private key format"),
+    INVALID_PUBLIC_KEY("SIGNER_INVALID_PUBLIC_KEY", "Invalid public key"),
     IO_ERROR("SIGNER_IO_ERROR", "IO error"),
     SERIALIZATION_ERROR("SIGNER_SERIALIZATION_ERROR", "Serialization error"),
     SIGNING_FAILED("SIGNER_SIGNING_FAILED", "Signing failed"),
