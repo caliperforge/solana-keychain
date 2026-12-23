@@ -13,6 +13,7 @@ in house under ZIP-215, as in Go, TypeScript and Rust.
 | --- | --- | --- | --- |
 | **Memory** | Local keypairs, development, testing | `com.solana.keychain.memory` | ✅ Available |
 | **AWS KMS** | Ed25519 keys held in AWS KMS (JVM only) | `com.solana.keychain.awskms` | ✅ Available |
+| **GCP KMS** | Ed25519 keys held in Cloud KMS (JVM only: not tried on Android) | `com.solana.keychain.gcpkms` | ✅ Available |
 
 The AWS KMS backend needs these on the consumer's classpath; `MemorySigner` needs no AWS jar:
 
@@ -22,6 +23,12 @@ implementation("software.amazon.awssdk:sts:2.61.6")
 implementation("software.amazon.awssdk:sso:2.61.6")
 implementation("software.amazon.awssdk:ssooidc:2.61.6")
 implementation("software.amazon.awssdk:url-connection-client:2.61.6")
+```
+
+The GCP KMS backend needs this one:
+
+```kotlin
+implementation("com.google.auth:google-auth-library-oauth2-http:1.61.0")
 ```
 
 ## Installation
@@ -74,11 +81,11 @@ code's fixed generic message; the detail stays in `detail`. Match on `code`:
 | `SIGNER_INVALID_PRIVATE_KEY` | A key is not 32 or 64 bytes, a 64-byte key's public half does not match its seed, or a string or file does not decode to 64 bytes |
 | `SIGNER_INVALID_PUBLIC_KEY` | A configured public key is empty, not base58, or not 32 bytes |
 | `SIGNER_IO_ERROR` | A keypair file cannot be read |
-| `SIGNER_SERIALIZATION_ERROR` | A transaction is truncated, has trailing bytes, a non-canonical length, an unsupported version, fewer account keys or more signatures than its header requires, or a remote response exceeds 1 MiB |
+| `SIGNER_SERIALIZATION_ERROR` | A transaction is truncated, has trailing bytes, a non-canonical length, an unsupported version, fewer account keys or more signatures than its header requires, or a remote response exceeds 1 MiB, is not JSON or carries non-canonical base64 |
 | `SIGNER_SIGNING_FAILED` | The signer is not a required signer of the transaction, a signature fails verification against the signer's public key, or a remote signer returns a signature of the wrong length or a transaction missing the signer's signature |
-| `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS, or the AWS configuration cannot be loaded |
+| `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS, or the AWS configuration cannot be loaded, or a GCP KMS key name is malformed |
 | `SIGNER_HTTP_ERROR` | A remote request fails, is redirected, or its response body cannot be read in time |
-| `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status. The detail carries the status, never the response body |
+| `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status, or GCP credentials or a token cannot be obtained. The detail carries the status, never the response body |
 
 ## Security
 
