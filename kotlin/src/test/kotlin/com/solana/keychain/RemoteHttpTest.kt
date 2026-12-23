@@ -1,7 +1,6 @@
 package com.solana.keychain
 
 import org.junit.jupiter.api.assertTimeoutPreemptively
-import org.junit.jupiter.api.io.TempDir
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
@@ -80,16 +79,21 @@ private fun RemoteHttp.fetch(port: Int) = exchange(get("http://127.0.0.1:$port/"
 
 private fun RemoteHttp.timeouts() = open(get("https://example.com")).let { it.connectTimeout to it.readTimeout }
 
-private fun selfSigned(dir: Path): SSLContext {
-    val file = dir.resolve("localhost.p12").toString()
-    val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
-    val options = "-genkeypair -alias test -keyalg EC -dname CN=localhost -ext SAN=dns:localhost -storetype PKCS12 -storepass changeit"
-    assertEquals(0, ProcessBuilder(listOf(keytool) + options.split(" ") + listOf("-keystore", file)).inheritIO().start().waitFor())
-    val password = "changeit".toCharArray()
-    val store = KeyStore.getInstance("PKCS12").apply { Files.newInputStream(Path.of(file)).use { load(it, password) } }
-    val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
-    val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-    return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, trust.trustManagers, null) }
+internal val localhostTls: SSLContext by lazy {
+    val dir = Files.createTempDirectory("https-stub")
+    try {
+        val file = dir.resolve("localhost.p12").toString()
+        val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+        val options = "-genkeypair -alias test -keyalg EC -dname CN=localhost -ext SAN=dns:localhost -storetype PKCS12 -storepass changeit"
+        assertEquals(0, ProcessBuilder(listOf(keytool) + options.split(" ") + listOf("-keystore", file)).inheritIO().start().waitFor())
+        val password = "changeit".toCharArray()
+        val store = KeyStore.getInstance("PKCS12").apply { Files.newInputStream(Path.of(file)).use { load(it, password) } }
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+        SSLContext.getInstance("TLS").apply { init(keys.keyManagers, trust.trustManagers, null) }
+    } finally {
+        dir.toFile().deleteRecursively()
+    }
 }
 
 private fun workersBusy() =
@@ -100,10 +104,8 @@ private fun workersBusy() =
 class RemoteHttpTest {
     // The last byte lands just before the deadline, so the read in progress has most of its own readTimeout left.
     @Test
-    fun `no worker after deadline`(
-        @TempDir dir: Path,
-    ) {
-        val tls = selfSigned(dir)
+    fun `no worker after deadline`() {
+        val tls = localhostTls
         val server = tls.serverSocketFactory.createServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val release = CountDownLatch(1)
         thread(isDaemon = true) {

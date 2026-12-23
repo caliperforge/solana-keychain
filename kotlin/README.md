@@ -12,6 +12,9 @@ in house under ZIP-215, as in Go, TypeScript and Rust.
 | Backend | Use Case | Package | Status |
 | --- | --- | --- | --- |
 | **Memory** | Local keypairs, development, testing | `com.solana.keychain.memory` | ✅ Available |
+| **AWS KMS** | Ed25519 keys held in AWS KMS (JVM only) | `com.solana.keychain.awskms` | ✅ Available |
+
+The AWS KMS backend runs on the JVM only: it is built on the AWS SDK for Java, which does not support Android.
 
 ## Installation
 
@@ -19,7 +22,7 @@ No artifact is published yet. Build from this directory with JDK 17 and
 Gradle 9.7.1 (the version `kotlin-ci.yml` pins):
 
 ```bash
-gradle installDist   # jar and BouncyCastle under build/install/solana-keychain/lib
+gradle installDist   # jar, BouncyCastle and the AWS SDK (kms, sts, sso, url-connection-client) under build/install/solana-keychain/lib
 ```
 
 ## Quick Start
@@ -61,10 +64,11 @@ code's fixed generic message; the detail stays in `detail`. Match on `code`:
 | Code | Raised when |
 | --- | --- |
 | `SIGNER_INVALID_PRIVATE_KEY` | A key is not 32 or 64 bytes, a 64-byte key's public half does not match its seed, or a string or file does not decode to 64 bytes |
+| `SIGNER_INVALID_PUBLIC_KEY` | A configured public key is empty, not base58, or not 32 bytes |
 | `SIGNER_IO_ERROR` | A keypair file cannot be read |
 | `SIGNER_SERIALIZATION_ERROR` | A transaction is truncated, has trailing bytes, a non-canonical length, an unsupported version, fewer account keys or more signatures than its header requires, or a remote response exceeds 1 MiB |
 | `SIGNER_SIGNING_FAILED` | The signer is not a required signer of the transaction, a signature fails verification against the signer's public key, or a remote signer returns a signature of the wrong length or a transaction missing the signer's signature |
-| `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS |
+| `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS, or the AWS configuration cannot be loaded |
 | `SIGNER_HTTP_ERROR` | A remote request fails, is redirected, or its response body cannot be read in time |
 | `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status. The detail carries the status, never the response body |
 

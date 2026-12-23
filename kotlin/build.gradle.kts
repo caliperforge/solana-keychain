@@ -10,7 +10,17 @@ repositories {
 
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.81")
+    api("software.amazon.awssdk:kms:2.61.6")
+    runtimeOnly("software.amazon.awssdk:sts:2.61.6")
+    runtimeOnly("software.amazon.awssdk:sso:2.61.6")
+    runtimeOnly("software.amazon.awssdk:url-connection-client:2.61.6")
     testImplementation(kotlin("test"))
+}
+
+// The services parent pom adds both at runtime scope; url-connection-client stays the only SdkHttpService.
+configurations.all {
+    exclude(module = "apache5-client")
+    exclude(module = "netty-nio-client")
 }
 
 kotlin {
