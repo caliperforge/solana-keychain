@@ -11,7 +11,9 @@ repositories {
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.81")
     compileOnly("software.amazon.awssdk:kms:2.61.6")
+    compileOnly("com.google.auth:google-auth-library-oauth2-http:1.61.0")
     testImplementation(kotlin("test"))
+    testImplementation("com.google.auth:google-auth-library-oauth2-http:1.61.0")
     testImplementation("software.amazon.awssdk:kms:2.61.6")
     testImplementation("software.amazon.awssdk:sts:2.61.6")
     testImplementation("software.amazon.awssdk:sso:2.61.6")

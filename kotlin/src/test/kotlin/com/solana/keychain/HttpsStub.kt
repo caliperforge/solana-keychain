@@ -14,6 +14,7 @@ internal class StubResponse(
 )
 
 internal class StubRequest(
+    val line: String,
     val headers: List<Pair<String, String>>,
     val body: ByteArray,
 )
@@ -39,7 +40,7 @@ internal class HttpsStub(
         val lines = generateSequence { readLine(input) }.takeWhile { it.isNotEmpty() }.toList()
         val headers = lines.drop(1).map { it.substringBefore(":") to it.substringAfter(":").trim() }
         val length = headers.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toInt() ?: 0
-        requests += StubRequest(headers, input.readNBytes(length))
+        requests += StubRequest(lines.first(), headers, input.readNBytes(length))
         val body = response.body.toByteArray()
         val head = response.headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" }
         val status = "HTTP/1.1 ${response.status} Stub\r\n${head}Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
