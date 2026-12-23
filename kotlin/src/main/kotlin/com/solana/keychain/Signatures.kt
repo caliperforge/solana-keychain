@@ -149,13 +149,14 @@ internal fun publicKeyFromSpkiDer(der: ByteArray): ByteArray? =
 
 internal fun publicKeyFromSpkiPem(pem: String): ByteArray? {
     val body = PEM_BLOCK.find(pem)?.groupValues?.get(2) ?: return null
+    val base64 = body.filterNot { it.isWhitespace() }
     val der =
         try {
-            Base64.getDecoder().decode(body.filterNot { it.isWhitespace() })
+            Base64.getDecoder().decode(base64)
         } catch (e: IllegalArgumentException) {
             return null
         }
-    return publicKeyFromSpkiDer(der)
+    return der.takeIf { Base64.getEncoder().encodeToString(it) == base64 }?.let(::publicKeyFromSpkiDer)
 }
 
 internal fun publicKeyFromRawEd25519(raw: ByteArray): ByteArray? = raw.takeIf { it.size == Ed25519.PUBLIC_KEY_SIZE }?.copyOf()
