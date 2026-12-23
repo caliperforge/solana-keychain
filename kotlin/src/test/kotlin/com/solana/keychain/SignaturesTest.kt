@@ -165,8 +165,12 @@ class SignaturesTest {
         assertContentEquals(publicKey, publicKeyFromSpkiPem("issued by kms\n" + pem(publicKey)))
         assertContentEquals(publicKey, publicKeyFromSpkiPem(pem(publicKey) + "trailing"))
         assertContentEquals(otherKey, publicKeyFromSpkiPem(pem(otherKey) + pem(publicKey)))
+        assertContentEquals(publicKey, publicKeyFromSpkiPem(pem(publicKey).replace("\n", "\r\n")))
+        assertContentEquals(publicKey, publicKeyFromSpkiPem(pem(publicKey).let { it.substring(0, 59) + "\n\n" + it.substring(59) }))
         assertNull(publicKeyFromSpkiPem("not a pem"))
         assertNull(publicKeyFromSpkiPem("-----BEGIN PUBLIC KEY-----\n@@@@\n-----END PUBLIC KEY-----\n"))
+        assertNull(publicKeyFromSpkiPem(pem(publicKey).replace("=", "")))
+        assertNull(publicKeyFromSpkiPem(pem(publicKey).replace(Regex(".=")) { "${it.value[0] + 1}=" }))
     }
 
     @Test
